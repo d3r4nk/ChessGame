@@ -1,56 +1,71 @@
- #Dùng pygame để tạo giao diện đồ họa   
+#Dùng pygame để tạo giao diện đồ họa   
 import pygame as p
-import ChessEngine, ChessAI #Engine : quản lý logic chess,AI: tạo nước đi cho AI
+import ChessEngine, ChessAI, ChessAI_DQL
 import sys  
 from multiprocessing import Process, Queue
+import time
 
 BOARD_WIDTH = BOARD_HEIGHT = 512
-MOVE_LOG_PANEL_WIDTH = 250 # độ dài của bảng ghi chép nước đi
+MOVE_LOG_PANEL_WIDTH = 250
 MOVE_LOG_PANEL_HEIGHT = BOARD_HEIGHT
-DIMENSION = 8 # số hàng,cột trên bàn cờ
+DIMENSION = 8
 SQUARE_SIZE = BOARD_HEIGHT // DIMENSION
 MAX_FPS = 15
 IMAGES = {}
 
 
+# ==========================
+#     HÀM LOAD HÌNH ẢNH
+# ==========================
 def loadImages():
     pieces = ['wp', 'wR', 'wN', 'wB', 'wK', 'wQ', 'bp', 'bR', 'bN', 'bB', 'bK', 'bQ']
     for piece in pieces:
         IMAGES[piece] = p.transform.scale(p.image.load("images/" + piece + ".png"), (SQUARE_SIZE, SQUARE_SIZE))
+
+
+# ==========================
+#       MENU CHỌN CHẾ ĐỘ
+# ==========================
 def show_menu():
     p.init()
-    screen = p.display.set_mode((BOARD_WIDTH + MOVE_LOG_PANEL_WIDTH, BOARD_HEIGHT)) 
+    screen = p.display.set_mode((BOARD_WIDTH + MOVE_LOG_PANEL_WIDTH, BOARD_HEIGHT))
     font = p.font.SysFont("Arial", 40)
     clock = p.time.Clock()
     menu_image = p.image.load("images/menu.png")
-    menu_image = p.transform.scale(menu_image, (BOARD_WIDTH + MOVE_LOG_PANEL_WIDTH, BOARD_HEIGHT))  # Scale to fit the screen
+    menu_image = p.transform.scale(menu_image, (BOARD_WIDTH + MOVE_LOG_PANEL_WIDTH, BOARD_HEIGHT))
+
     menu_text = font.render("Select Game Mode", True, p.Color('black'))
-    singleplayer_text = font.render("Singleplayer go brr brr", True, p.Color('black'))
+    singleplayer_text = font.render("Singleplayer", True, p.Color('black'))
+    ai_vs_ai_text = font.render("AI vs AI", True, p.Color('black'))
     multiplayer_text = font.render("Multiplayer", True, p.Color('black'))
     quit_text = font.render("Quit", True, p.Color('black'))
-    singleplayer_rect = p.Rect(BOARD_WIDTH / 2 - singleplayer_text.get_width() / 2, 200, singleplayer_text.get_width(), singleplayer_text.get_height())
-    multiplayer_rect = p.Rect(BOARD_WIDTH / 2 - multiplayer_text.get_width() / 2, 300, multiplayer_text.get_width(), multiplayer_text.get_height())
-    quit_rect = p.Rect(BOARD_WIDTH / 2 - quit_text.get_width() / 2, 400, quit_text.get_width(), quit_text.get_height())
+
+    single_rect = p.Rect(BOARD_WIDTH / 2 - singleplayer_text.get_width() / 2, 200, singleplayer_text.get_width(), singleplayer_text.get_height())
+    ai_vs_ai_rect = p.Rect(BOARD_WIDTH / 2 - ai_vs_ai_text.get_width() / 2, 280, ai_vs_ai_text.get_width(), ai_vs_ai_text.get_height())
+    multiplayer_rect = p.Rect(BOARD_WIDTH / 2 - multiplayer_text.get_width() / 2, 360, multiplayer_text.get_width(), multiplayer_text.get_height())
+    quit_rect = p.Rect(BOARD_WIDTH / 2 - quit_text.get_width() / 2, 440, quit_text.get_width(), quit_text.get_height())
 
     running = True
     while running:
         screen.fill(p.Color("white"))
         screen.blit(menu_image, (0, 0))
         screen.blit(menu_text, (BOARD_WIDTH / 2 - menu_text.get_width() / 2, 100))
-        screen.blit(singleplayer_text, (BOARD_WIDTH / 2 - singleplayer_text.get_width() / 2, 200))
-        screen.blit(multiplayer_text, (BOARD_WIDTH / 2 - multiplayer_text.get_width() / 2, 300))
-        screen.blit(quit_text, (BOARD_WIDTH / 2 - quit_text.get_width() / 2, 400))
+        screen.blit(singleplayer_text, single_rect)
+        screen.blit(ai_vs_ai_text, ai_vs_ai_rect)
+        screen.blit(multiplayer_text, multiplayer_rect)
+        screen.blit(quit_text, quit_rect)
 
         for e in p.event.get():
             if e.type == p.QUIT:
                 p.quit()
                 sys.exit()
-
             if e.type == p.MOUSEBUTTONDOWN:
-                if singleplayer_rect.collidepoint(e.pos):
-                    return "singleplayer"  # Start singleplayer mode
+                if single_rect.collidepoint(e.pos):
+                    return "singleplayer"
+                elif ai_vs_ai_rect.collidepoint(e.pos):
+                    return "ai_vs_ai"
                 elif multiplayer_rect.collidepoint(e.pos):
-                    return "multiplayer"  # Start multiplayer mode
+                    return "multiplayer"
                 elif quit_rect.collidepoint(e.pos):
                     p.quit()
                     sys.exit()
@@ -58,8 +73,12 @@ def show_menu():
         p.display.flip()
         clock.tick(60)
 
+
+# ==========================
+#       VÒNG LẶP CHÍNH
+# ==========================
 def main():
-    game_mode = show_menu()  # xử lý chuột để chọn game mode 
+    game_mode = show_menu()
     p.init()
     screen = p.display.set_mode((BOARD_WIDTH + MOVE_LOG_PANEL_WIDTH, BOARD_HEIGHT))
     clock = p.time.Clock()
@@ -80,53 +99,54 @@ def main():
     player_one = True
     player_two = False
 
+    # Cấu hình chế độ chơi
     if game_mode == "multiplayer":
-        player_two = True  # Set multiplayer mode
+        player_two = True
+    elif game_mode == "ai_vs_ai":
+        player_one = False
+        player_two = False
+        print(" AI vs AI mode started: White=NegaMax, Black=Deep Q-Learning")
+
+    dql_ai = ChessAI_DQL.DeepQLearningAI(state_size=64, action_size=64)
 
     while running:
         human_turn = (game_state.white_to_move and player_one) or (not game_state.white_to_move and player_two)
-        
+
         for e in p.event.get():
             if e.type == p.QUIT:
                 p.quit()
                 sys.exit()
-            if e.type == p.KEYDOWN:
-                    if e.key == p.K_ESCAPE:  
-                        running = False  
-                        break 
-            elif e.type == p.MOUSEBUTTONDOWN:
-                if not game_over:
-                    location = p.mouse.get_pos()
-                    col = location[0] // SQUARE_SIZE
-                    row = location[1] // SQUARE_SIZE
-                    if square_selected == (row, col) or col >= 8:
-                        square_selected = ()
-                        player_clicks = []
-                    else:
-                        square_selected = (row, col)
-                        player_clicks.append(square_selected)
-                    if len(player_clicks) == 2 and human_turn:
-                        move = ChessEngine.Move(player_clicks[0], player_clicks[1], game_state.board)
-                        for i in range(len(valid_moves)):
-                            if move == valid_moves[i]:
-                                game_state.makeMove(valid_moves[i])
-                                move_made = True
-                                animate = True
-                                square_selected = ()
-                                player_clicks = []
-                        if not move_made:
-                            player_clicks = [square_selected]
+            if e.type == p.KEYDOWN and e.key == p.K_ESCAPE:
+                running = False
+                break
+            elif e.type == p.MOUSEBUTTONDOWN and human_turn and not game_over:
+                location = p.mouse.get_pos()
+                col = location[0] // SQUARE_SIZE
+                row = location[1] // SQUARE_SIZE
+                if square_selected == (row, col) or col >= 8:
+                    square_selected = ()
+                    player_clicks = []
+                else:
+                    square_selected = (row, col)
+                    player_clicks.append(square_selected)
+                if len(player_clicks) == 2:
+                    move = ChessEngine.Move(player_clicks[0], player_clicks[1], game_state.board)
+                    for i in range(len(valid_moves)):
+                        if move == valid_moves[i]:
+                            game_state.makeMove(valid_moves[i])
+                            move_made = True
+                            animate = True
+                            square_selected = ()
+                            player_clicks = []
+                    if not move_made:
+                        player_clicks = [square_selected]
 
-            # Handle key press for undo and reset
             elif e.type == p.KEYDOWN:
                 if e.key == p.K_z:
                     game_state.undoMove()
                     move_made = True
                     animate = False
                     game_over = False
-                    if ai_thinking:
-                        move_finder_process.terminate()
-                        ai_thinking = False
                     move_undone = True
                 if e.key == p.K_r:
                     game_state = ChessEngine.GameState()
@@ -136,17 +156,33 @@ def main():
                     move_made = False
                     animate = False
                     game_over = False
-                    if ai_thinking:
-                        move_finder_process.terminate()
-                        ai_thinking = False
                     move_undone = True
 
-        # AI moves (for singleplayer)
+        # SINGLEPLAYER
         if not game_over and not human_turn and not move_undone and game_mode == "singleplayer":
             if not ai_thinking:
                 ai_thinking = True
                 return_queue = Queue()
                 move_finder_process = Process(target=ChessAI.findBestMove, args=(game_state, valid_moves, return_queue))
+                move_finder_process.start()
+            if not move_finder_process.is_alive():
+                ai_move = return_queue.get()
+                if ai_move is None:
+                    ai_move = ChessAI.findRandomMove(valid_moves)
+                game_state.makeMove(ai_move)
+                move_made = True
+                animate = True
+                ai_thinking = False
+
+        # AI vs AI
+        elif not game_over and not move_undone and game_mode == "ai_vs_ai":
+            if not ai_thinking:
+                ai_thinking = True
+                return_queue = Queue()
+                if game_state.white_to_move:
+                    move_finder_process = Process(target=ChessAI.findBestMove, args=(game_state, valid_moves, return_queue))
+                else:
+                    move_finder_process = Process(target=ChessAI_DQL.findBestMove, args=(game_state, valid_moves, return_queue))
                 move_finder_process.start()
 
             if not move_finder_process.is_alive():
@@ -158,6 +194,7 @@ def main():
                 animate = True
                 ai_thinking = False
 
+        # Cập nhật sau khi di chuyển
         if move_made:
             if animate:
                 animateMove(game_state.move_log[-1], screen, game_state.board, clock)
@@ -171,39 +208,51 @@ def main():
         if not game_over:
             drawMoveLog(screen, game_state, move_log_font)
 
-        if game_state.checkmate:
+        # KẾT THÚC TRẬN
+        if game_state.checkmate or game_state.stalemate:
             game_over = True
-            if game_state.white_to_move:
-                drawEndGameText(screen, "Black wins by checkmate")
-            else:
-                drawEndGameText(screen, "White wins by checkmate")
+            winner = "Draw"
+            if game_state.checkmate:
+                winner = "Black" if game_state.white_to_move else "White"
+            drawEndGameText(screen, f"{winner} wins by checkmate" if winner != "Draw" else "Stalemate")
+            print(f" Game Over - {winner} wins!")
+            dql_ai.replay()
 
-        elif game_state.stalemate:
-            game_over = True
-            drawEndGameText(screen, "Stalemate")
+            # Tự động reset ván mới
+            p.display.flip()
+            p.time.wait(1500)
+            game_state = ChessEngine.GameState()
+            valid_moves = game_state.getValidMoves()
+            game_over = False
+            move_made = False
+            animate = False
+            move_undone = False
+            continue
 
         clock.tick(MAX_FPS)
         p.display.flip()
 
 
-
+# ==========================
+#        HỖ TRỢ VẼ
+# ==========================
 def drawGameState(screen, game_state, valid_moves, square_selected):
-    drawBoard(screen) #vẽ bàn cờ 
+    drawBoard(screen)
     highlightSquares(screen, game_state, valid_moves, square_selected)
-    drawPieces(screen, game_state.board)  # vẽ quân cờ lên bàn cờ
+    drawPieces(screen, game_state.board)
 
 
 def drawBoard(screen):
     global colors
-    colors = [p.Color(200, 150, 100), p.Color(120, 80, 40)]  
+    colors = [p.Color(200, 150, 100), p.Color(120, 80, 40)]
     for row in range(DIMENSION):
-        for column in range(DIMENSION):
-            color = colors[((row + column) % 2)]
-            p.draw.rect(screen, color, p.Rect(column * SQUARE_SIZE, row * SQUARE_SIZE, SQUARE_SIZE, SQUARE_SIZE))
+        for col in range(DIMENSION):
+            color = colors[((row + col) % 2)]
+            p.draw.rect(screen, color, p.Rect(col * SQUARE_SIZE, row * SQUARE_SIZE, SQUARE_SIZE, SQUARE_SIZE))
 
 
 def highlightSquares(screen, game_state, valid_moves, square_selected):
-    if (len(game_state.move_log)) > 0:
+    if len(game_state.move_log) > 0:
         last_move = game_state.move_log[-1]
         s = p.Surface((SQUARE_SIZE, SQUARE_SIZE))
         s.set_alpha(100)
@@ -211,10 +260,9 @@ def highlightSquares(screen, game_state, valid_moves, square_selected):
         screen.blit(s, (last_move.end_col * SQUARE_SIZE, last_move.end_row * SQUARE_SIZE))
     if square_selected != ():
         row, col = square_selected
-        if game_state.board[row][col][0] == (
-                'w' if game_state.white_to_move else 'b'): 
+        if game_state.board[row][col][0] == ('w' if game_state.white_to_move else 'b'):
             s = p.Surface((SQUARE_SIZE, SQUARE_SIZE))
-            s.set_alpha(100) 
+            s.set_alpha(100)
             s.fill(p.Color('blue'))
             screen.blit(s, (col * SQUARE_SIZE, row * SQUARE_SIZE))
             s.fill(p.Color('yellow'))
@@ -225,10 +273,10 @@ def highlightSquares(screen, game_state, valid_moves, square_selected):
 
 def drawPieces(screen, board):
     for row in range(DIMENSION):
-        for column in range(DIMENSION):
-            piece = board[row][column]
+        for col in range(DIMENSION):
+            piece = board[row][col]
             if piece != "--":
-                screen.blit(IMAGES[piece], p.Rect(column * SQUARE_SIZE, row * SQUARE_SIZE, SQUARE_SIZE, SQUARE_SIZE))
+                screen.blit(IMAGES[piece], p.Rect(col * SQUARE_SIZE, row * SQUARE_SIZE, SQUARE_SIZE, SQUARE_SIZE))
 
 
 def drawMoveLog(screen, game_state, font):
@@ -241,21 +289,11 @@ def drawMoveLog(screen, game_state, font):
         if i + 1 < len(move_log):
             move_string += str(move_log[i + 1]) + "  "
         move_texts.append(move_string)
-
-    moves_per_row = 3
-    padding = 5
-    line_spacing = 2
-    text_y = padding
-    for i in range(0, len(move_texts), moves_per_row):
-        text = ""
-        for j in range(moves_per_row):
-            if i + j < len(move_texts):
-                text += move_texts[i + j]
-
-        text_object = font.render(text, True, p.Color('white'))
-        text_location = move_log_rect.move(padding, text_y)
-        screen.blit(text_object, text_location)
-        text_y += text_object.get_height() + line_spacing
+    padding, text_y = 5, 5
+    for move_string in move_texts:
+        text_object = font.render(move_string, True, p.Color('white'))
+        screen.blit(text_object, (BOARD_WIDTH + padding, text_y))
+        text_y += text_object.get_height() + 2
 
 
 def drawEndGameText(screen, text):
@@ -272,19 +310,17 @@ def animateMove(move, screen, board, clock):
     global colors
     d_row = move.end_row - move.start_row
     d_col = move.end_col - move.start_col
-    frames_per_square = 10  
+    frames_per_square = 10
     frame_count = (abs(d_row) + abs(d_col)) * frames_per_square
     for frame in range(frame_count + 1):
-        row, col = (move.start_row + d_row * frame / frame_count, move.start_col + d_col * frame / frame_count)
+        row = move.start_row + d_row * frame / frame_count
+        col = move.start_col + d_col * frame / frame_count
         drawBoard(screen)
         drawPieces(screen, board)
         color = colors[(move.end_row + move.end_col) % 2]
         end_square = p.Rect(move.end_col * SQUARE_SIZE, move.end_row * SQUARE_SIZE, SQUARE_SIZE, SQUARE_SIZE)
         p.draw.rect(screen, color, end_square)
         if move.piece_captured != '--':
-            if move.is_enpassant_move:
-                enpassant_row = move.end_row + 1 if move.piece_captured[0] == 'b' else move.end_row - 1
-                end_square = p.Rect(move.end_col * SQUARE_SIZE, enpassant_row * SQUARE_SIZE, SQUARE_SIZE, SQUARE_SIZE)
             screen.blit(IMAGES[move.piece_captured], end_square)
         screen.blit(IMAGES[move.piece_moved], p.Rect(col * SQUARE_SIZE, row * SQUARE_SIZE, SQUARE_SIZE, SQUARE_SIZE))
         p.display.flip()
